@@ -1,6 +1,6 @@
-# raffle-hello-world
+# rattle-hello-world
 
-My first steps in [Rattle](https://github.com/anthropics/rattle), a Rust-like language where the compiler checks proofs about your code. ("Raffle" is a typo that stuck.)
+My first steps in [Rattle](https://github.com/anthropics/rattle), a Rust-like language where the compiler checks proofs about your code.
 
 It has a bubble sort and a binary search, both proved correct for every input:
 
