@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use List, Some, [], take, ⊤, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌-◌
+from Rattle.program.crate.given use bubble_sort-given
+from native.List use get_elem?
+from std.List use Permᴰ
+from RattleOwnership.References use RefValue
+
+-- Each item is at most the next one.
+abbrev pub Sorted : List ℕ → Type 0
+Sorted [] = ⊤
+Sorted (_ ∷ []) = ⊤
+Sorted (x ∷ y ∷ rest) = (x ≤ y) × Sorted (y ∷ rest)
+
+-- The first `n` items are sorted.
+abbrev pub SortedTo : List ℕ → ℕ → Type 0
+SortedTo list n = Sorted (take n list)
+
+-- Every item of the list is at most `top`.
+abbrev pub AllAtMost : (top : ℕ) → List ℕ → Type 0
+AllAtMost _ [] = ⊤
+AllAtMost top (x ∷ rest) = (x ≤ top) × AllAtMost top rest
+
+-- The first `j` items are all at most the item at `i`.
+abbrev pub AtMostItem : List ℕ → (i j : ℕ) → Type 0
+AtMostItem list i j = (top : ℕ) → get_elem? list i ≡ Some top → AllAtMost top (take j list)
+
+-- What is true at the start of each pass. `now.values.old` is the current list,
+-- and `now.args.values.old` is the one that the function was given.
+abbrev pub bubble_sort {𝓁} : bubble_sort-given {𝓁, _}
+bubble_sort = record {
+  loop-i = λ now.
+      Permᴰ now.values.old now.args.values.old
+      × SortedTo now.values.old now.i;
+  loop-j = λ now.
+      Permᴰ now.values.old now.args.values.old
+      × SortedTo now.values.old now.i
+      × AtMostItem now.values.old now.i now.j;
+}
+
+abbrev pub binary_search_inner-size : RefValue (List ℕ) → (find_value start_index end_index : ℕ) → ℕ
+binary_search_inner-size _ _ start_index end_index = end_index - start_index

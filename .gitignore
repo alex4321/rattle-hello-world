@@ -1,0 +1,6 @@
+# Bazel's build output and generated lock file
+/bazel-*
+/MODULE.bazel.lock
+
+# Links to Rattle's skills on my machine
+/.claude/

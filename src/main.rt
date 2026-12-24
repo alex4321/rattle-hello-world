@@ -1,0 +1,82 @@
+ghost { from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp };
+ghost { from native.List use get_elem? as item_at };
+
+
+fn bubble_sort(values: &mut[u32])
+    ensures sorts_up { specs.SortsUp values}
+{
+    for i in 1..values.len() {
+        for j in 0..i {
+            if (values[j] > values[i]) {
+                let tmp = values[j];
+                values[j] = values[i];
+                values[i] = tmp;
+            }
+        }
+    }
+}
+
+#[total]
+fn binary_search_inner(values: &[u32], find_value: u32, start_index: usize, end_index: usize) -> (bool, usize) 
+    requires sorted { IsSorted nat_cmp values.now }
+    requires borders { start_index ≤ end_index × end_index < length values.now }
+    ensures absent { (specs.SliceContains values.now find_value start_index end_index → ⊥) → result.0 ≡ false }
+    ensures present {
+        specs.SliceContains values.now find_value start_index end_index
+        → (result.0 ≡ true) × (item_at values.now result.1 ≡ Some find_value)
+    }
+{
+    if values.len() == 0 {
+        return (false, 0)
+    }
+    if values[start_index] == find_value {
+        return (true, start_index)
+    }
+    if values[start_index] > find_value {
+        return (false, start_index)
+    }
+    // so values[start_index] < find_value
+    if values[end_index] == find_value {
+        return (true, end_index)
+    }
+    if values[end_index] < find_value {
+        return (false, end_index)
+    }
+    // so values[end_index] > find_value
+    if end_index == start_index {
+        return (false, end_index)
+    }
+    let middle_index = start_index + (end_index - start_index) / 2;
+    let (search_left_flag, search_left_index) = binary_search_inner(values, find_value, start_index, middle_index);
+    if search_left_flag {
+        return (true, search_left_index)
+    }
+    let (search_right_flag, search_right_index) = binary_search_inner(values, find_value, middle_index + 1, end_index);
+    if search_right_flag {
+        return (true, search_right_index)
+    }
+    return (false, 0)
+}
+
+fn binary_search(values: &[u32], find_value: u32) -> (bool, usize)
+    requires sorted { IsSorted nat_cmp values.now }
+    ensures absent { (specs.Contains values.now find_value → ⊥) → result.0 ≡ false }
+    ensures present {
+        specs.Contains values.now find_value
+        → (result.0 ≡ true) × (item_at values.now result.1 ≡ Some find_value)
+    }
+{
+    if values.len() == 0 {
+        return (false, 0)
+    }
+    binary_search_inner(values, find_value, 0, values.len() - 1)
+}
+
+#[unconfined]
+fn main() {
+    let mut values = [3, 1, 2];
+    bubble_sort(&mut values);
+    let (found, index) = binary_search(&values, 2);
+    println!("found: {found}, index: {index}");
+    println!("Hello, Rattle!");
+}

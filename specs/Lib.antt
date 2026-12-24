@@ -1,0 +1,19 @@
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use List, Some, length, ◌-◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Sequences.Sort use Moves, MutValue, Permutes
+from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
+from native.List use get_elem?
+
+pub record SortsUp (items : MutValue (List ℕ)) : Type 0 where
+  pub permutes : Permutes items
+  pub moves : Moves items
+  pub sorts : IsSorted nat_cmp items.new
+
+-- `value` is at some index from `start` to `end`, both included.
+abbrev pub SliceContains : List ℕ → (value start end : ℕ) → Type 0
+SliceContains list value start end =
+    (i : ℕ) × (start ≤ i) × (i ≤ end) × (get_elem? list i ≡ Some value)
+
+-- `value` is somewhere in the list. In an empty list, `0 - 1` is 0, and nothing is at index 0.
+abbrev pub Contains : List ℕ → (value : ℕ) → Type 0
+Contains list value = SliceContains list value 0 (length list - 1)

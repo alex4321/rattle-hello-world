@@ -1,0 +1,260 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+-- Tried on every goal that has no proof of its own here.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.core.specs.Lemmas.Unsafe.Elements use swap_moves
+from Rattle.core.specs.Traits.Cmp use Greater, IsSorted, nat_cmp
+from Rattle.program.crate.invariants use AllAtMost, AtMostItem, Sorted, SortedTo
+from Rattle.program.crate.needs use
+    bubble_sort-loop-i-init-goal, bubble_sort-loop-i-preserved-goal, bubble_sort-loop-j-preserved-goal,
+    bubble_sort-returns-clause-sorts_up-goal
+from Rattle.program.specs use SortsUp
+from RattleLanguage.Target use address_space
+from native.Nat use mod-eq_of_lt
+from std.List use Permᴰ
+use std.List.Permᴰ
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- From neighbors to any two items, and back
+
+-- Of any two of the first `n` items, the earlier is at most the later. It is handier for the swaps.
+abbrev InOrder : List ℕ → ℕ → Type 0
+InOrder list n =
+    (a b x y : ℕ) → a < b → b < n → get_elem? list a ≡ Some x → get_elem? list b ≡ Some y → x ≤ y
+
+first_least : (x : ℕ) (rest : List ℕ) → Sorted (x ∷ rest)
+    → (b y : ℕ) → get_elem? rest b ≡ Some y → x ≤ y
+first_least _ [] _ _ _ found = absurd (grind only found)
+first_least x (z ∷ rest) sorted zero y found =
+    let le = sorted.0 in let same : z ≡ y = grind only found in omega only (le, same)
+first_least x (z ∷ rest) sorted (suc b) y found =
+    let le = sorted.0 in let later = first_least z rest sorted.1 b y found in omega only (le, later)
+
+tail_sorted : (x : ℕ) (rest : List ℕ) → Sorted (x ∷ rest) → Sorted rest
+tail_sorted _ [] _ = tt
+tail_sorted _ (_ ∷ _) sorted = sorted.1
+
+any_two : (list : List ℕ) → Sorted list → (a b x y : ℕ) → a < b
+    → get_elem? list a ≡ Some x → get_elem? list b ≡ Some y → x ≤ y
+any_two [] _ _ _ _ _ _ at_a _ = absurd (grind only at_a)
+any_two (_ ∷ _) _ _ zero _ _ a<b _ _ = absurd (omega only a<b)
+any_two (z ∷ rest) sorted zero (suc b) x y _ at_a at_b =
+    let same : z ≡ x = grind only at_a in
+    let le = first_least z rest sorted b y at_b in omega only (same, le)
+any_two (z ∷ rest) sorted (suc a) (suc b) x y a<b at_a at_b =
+    any_two rest (tail_sorted z rest sorted) a b x y (omega only a<b) at_a at_b
+
+neighbors : (list : List ℕ)
+    → ((a b x y : ℕ) → a < b → get_elem? list a ≡ Some x → get_elem? list b ≡ Some y → x ≤ y)
+    → Sorted list
+neighbors [] _ = tt
+neighbors (_ ∷ []) _ = tt
+neighbors (x ∷ y ∷ rest) all =
+    (all 0 1 x y (omega) refl refl,
+      neighbors (y ∷ rest) λ a b p q a<b. all (suc a) (suc b) p q (omega only a<b))
+
+to_order : (list : List ℕ) (n : ℕ) → SortedTo list n → InOrder list n
+to_order list n sorted a b x y a<b b<n at_a at_b =
+    any_two (take n list) sorted a b x y a<b
+      (grind (at_take, elements, at_a, a<b, b<n)) (grind (at_take, elements, at_b, b<n))
+
+from_order : (list : List ℕ) (n : ℕ) → InOrder list n → SortedTo list n
+from_order list n all =
+    neighbors (take n list) λ a b x y a<b at_a at_b.
+      let inside = at_bound (take n list) b at_b in
+      let b<n : b < n = grind (lengths, inside) in
+      all a b x y a<b b<n (grind (at_take, elements, at_a, a<b, b<n)) (grind (at_take, elements, at_b, b<n))
+
+-- Every item before `j` is at most the item at `i`, by index.
+abbrev MostAt : List ℕ → (i j : ℕ) → Type 0
+MostAt list i j =
+    (k x y : ℕ) → k < j → get_elem? list k ≡ Some x → get_elem? list i ≡ Some y → x ≤ y
+
+each_at_most : (top : ℕ) (list : List ℕ) → AllAtMost top list
+    → (k x : ℕ) → get_elem? list k ≡ Some x → x ≤ top
+each_at_most _ [] _ _ _ found = absurd (grind only found)
+each_at_most top (z ∷ _) all zero x found =
+    let le = all.0 in let same : z ≡ x = grind only found in omega only (le, same)
+each_at_most top (_ ∷ rest) all (suc k) x found = each_at_most top rest all.1 k x found
+
+all_at_most : (top : ℕ) (list : List ℕ)
+    → ((k x : ℕ) → get_elem? list k ≡ Some x → x ≤ top) → AllAtMost top list
+all_at_most _ [] _ = tt
+all_at_most top (x ∷ rest) each = (each 0 x refl, all_at_most top rest λ k. each (suc k))
+
+to_most : (list : List ℕ) (i j : ℕ) → AtMostItem list i j → MostAt list i j
+to_most list i j most k x y k<j at_k at_i =
+    each_at_most y (take j list) (most y at_i) k x (grind (at_take, elements, at_k, k<j))
+
+from_most : (list : List ℕ) (i j : ℕ) → MostAt list i j → AtMostItem list i j
+from_most list i j most top at_i =
+    all_at_most top (take j list) λ k x at_k.
+      let inside = at_bound (take j list) k at_k in
+      let k<j : k < j = grind (lengths, inside) in
+      most k x top k<j (grind (at_take, elements, at_k, k<j)) at_i
+
+-- ---- Lemmas about swapping `x` at `j` with the smaller `y` at `i`
+
+-- What the swap leaves at an index.
+after_swap : (list : List ℕ) (i j x y k v : ℕ)
+    → get_elem? (set (set list j y) i x) k ≡ Some v
+    → ((k ≡ i) × (v ≡ x)) ⊎ (((k ≡ j) × (v ≡ y)) ⊎ ((k ≢ i) × (k ≢ j) × (get_elem? list k ≡ Some v)))
+after_swap list i j x y k v found = elim (at_set (set list j y) i k x found) [
+  | inl last ↦ inl last
+  | inr (not_i, before) ↦ elim (at_set list j k y before) [
+      | inl first ↦ inr (inl first)
+      | inr (not_j, same) ↦ inr (inr (not_i, not_j, same))
+    ]
+]
+
+-- The first `i` items stay sorted.
+swap_sorted : (list : List ℕ) (i j x y : ℕ) → j < i
+    → get_elem? list j ≡ Some x → get_elem? list i ≡ Some y → y < x
+    → InOrder list i → MostAt list i j
+    → InOrder (set (set list j y) i x) i
+swap_sorted list i j x y j<i at_j at_i y<x sorted most a b p q a<b b<i at_a at_b =
+    elim (after_swap list i j x y b q at_b) [
+      | inl it ↦ let e = it.0 in absurd (omega only (e, b<i))
+      | inr (inl it) ↦
+          let (b=j, q=y) = it in
+          elim (after_swap list i j x y a p at_a) [
+            | inl other ↦ let e = other.0 in absurd (omega only (e, a<b, b<i))
+            | inr (inl other) ↦ let e = other.0 in absurd (omega only (e, a<b, b=j))
+            | inr (inr same) ↦
+                let le = most a p y (omega only (a<b, b=j)) same.2 at_i in omega only (le, q=y)
+          ]
+      | inr (inr at_b_before) ↦
+          elim (after_swap list i j x y a p at_a) [
+            | inl other ↦ let e = other.0 in absurd (omega only (e, a<b, b<i))
+            | inr (inl other) ↦
+                let (a=j, p=y) = other in
+                let le = sorted j b x q (omega only (a<b, a=j)) b<i at_j at_b_before.2 in
+                omega only (le, p=y, y<x)
+            | inr (inr same) ↦ sorted a b p q a<b b<i same.2 at_b_before.2
+          ]
+    ]
+
+-- The larger item is now at `i`, so one more item is at most that.
+swap_most : (list : List ℕ) (i j x y : ℕ) → j < i
+    → get_elem? list j ≡ Some x → y < x
+    → InOrder list i
+    → MostAt (set (set list j y) i x) i (j + 1)
+swap_most list i j x y j<i at_j y<x sorted k p q k<j at_k at_i =
+    let top : q ≡ x = elim (after_swap list i j x y i q at_i) [
+      | inl it ↦ it.1
+      | inr (inl it) ↦ let e = it.0 in absurd (omega only (e, j<i))
+      | inr (inr it) ↦ absurd (it.0 refl)
+    ] in
+    elim (after_swap list i j x y k p at_k) [
+      | inl it ↦ let e = it.0 in absurd (omega only (e, k<j, j<i))
+      | inr (inl it) ↦ let e = it.1 in omega only (e, y<x, top)
+      | inr (inr it) ↦
+          let other = it.1 in
+          let le = sorted k j p x (omega only (k<j, other)) j<i it.2 at_j in omega only (le, top)
+    ]
+
+-- Without a swap, the item at `j` was already at most the one at `i`.
+step_most : (list : List ℕ) (i j x y : ℕ)
+    → get_elem? list j ≡ Some x → get_elem? list i ≡ Some y → x ≤ y
+    → MostAt list i j → MostAt list i (j + 1)
+step_most list i j x y at_j at_i x≤y most k p q k<j at_k at_q =
+    let cases : (k < j) ⊎ (k ≡ j) = omega only k<j in
+    elim cases [
+      | inl before ↦ most k p q before at_k at_q
+      | inr e ↦
+          let p=x : p ≡ x = grind only (at_k, at_j, e) in
+          let q=y : q ≡ y = grind only (at_q, at_i) in
+          omega only (p=x, q=y, x≤y)
+    ]
+
+-- After the inner loop, the item at `i` belongs to the sorted part too.
+one_more : (list : List ℕ) (i j : ℕ) → i ≤ j → InOrder list i → MostAt list i j → InOrder list (i + 1)
+one_more list i j i≤j sorted most a b x y a<b b≤i at_a at_b =
+    let cases : (b < i) ⊎ (b ≡ i) = omega only b≤i in
+    elim cases [
+      | inl before ↦ sorted a b x y a<b before at_a at_b
+      | inr e ↦ most a x y (omega only (a<b, e, i≤j)) at_a (subst (λ k. get_elem? list k ≡ Some y) e at_b)
+    ]
+
+at_most : (x y : ℕ) → x ≤ y → nat_cmp x y ≢ Greater
+at_most x y le = grind (le)
+
+-- ---- The goals
+
+pub bubble_sort-loop-i-init {𝓁} : bubble_sort-loop-i-init-goal {𝓁}
+bubble_sort-loop-i-init known =
+    (Permᴰ.refl known.args.values.old,
+      from_order known.args.values.old 1 λ a b _ _ a<b b<1 _ _. absurd (omega only (a<b, b<1)))
+
+pub bubble_sort-loop-i-preserved {𝓁} : bubble_sort-loop-i-preserved-goal {𝓁}
+bubble_sort-loop-i-preserved known =
+    let list = known.loop-j.values in
+    let i = known.loop-i.i in
+    let (moved, sorted_to, most_to) = known.loop-j.invariant in
+    let most = to_most list i known.loop-j.j most_to in
+    let small : i + 1 < address_space known.target =
+      let short = known.loop-i-test.is in let whole = known.len.ensures.value in
+      let fits = known.ranges.values-length in omega only (short, whole, fits) in
+    subst (λ n. Permᴰ list known.args.values.old × SortedTo list n) (sym (mod-eq_of_lt small))
+      (moved, from_order list (i + 1)
+        (one_more list i known.loop-j.j known.loop-j-test.is (to_order list i sorted_to) most))
+
+pub bubble_sort-loop-j-preserved {𝓁} : bubble_sort-loop-j-preserved-goal {𝓁}
+bubble_sort-loop-j-preserved known =
+    let old = known.args.values.old in
+    let list = known.loop-j.values in
+    let i = known.loop-i.i in
+    let j = known.loop-j.j in
+    let j<i = known.loop-j-test.is in
+    let (moved, sorted_to, most_to) = known.loop-j.invariant in
+    let most = to_most list i j most_to in
+    let sorted = to_order list i sorted_to in
+    let at_j = known.element-values.is in
+    let at_i = known.element-values-2.is in
+    let small : j + 1 < address_space known.target =
+      let fits = known.ranges-loop-i.i in omega only (j<i, fits) in
+    let Holds : List ℕ → ℕ → Type 0 = λ it n. Permᴰ it old × SortedTo it i × AtMostItem it i n in
+    subst (Holds known.if-values-values.values) (sym (mod-eq_of_lt small)) (
+      elim known.if-values-values.branch [
+        | inl way ↦
+            let y<x = way.if-values-values.is in
+            subst (λ it. Holds it (j + 1)) (sym way.values-is)
+              (Permᴰ.trans (swap_moves list j i at_j at_i) moved,
+                from_order _ i (swap_sorted list i j _ _ j<i at_j at_i y<x sorted most),
+                from_most _ i (j + 1) (swap_most list i j _ _ j<i at_j y<x sorted))
+        | inr way ↦
+            subst (λ it. Holds it (j + 1)) (sym way.values-is)
+              (moved, sorted_to,
+                from_most list i (j + 1) (step_most list i j _ _ at_j at_i way.if-values-values.is most))
+      ])
+
+pub bubble_sort-returns-clause-sorts_up {𝓁} : bubble_sort-returns-clause-sorts_up-goal {𝓁}
+bubble_sort-returns-clause-sorts_up known =
+    let list = known.loop-i.values in
+    let (moved, sorted_to) = known.loop-i.invariant in
+    let sorted = to_order list known.loop-i.i sorted_to in
+    let whole : length list ≤ known.loop-i.i =
+      grind only (known.loop-i-test.is, known.len.ensures.value, known.loop-i.values-keeps_length) in
+    let back = Permᴰ.symm moved in
+    subst (λ it. SortsUp (record { old = known.args.values.old; new = it })) (sym known.end-values)
+      (record {
+        permutes = ∣ back ∣₁;
+        moves = back;
+        sorts = λ a b x y a<b at_a at_b.
+          let inside = at_bound list b at_b in
+          at_most x y (sorted a b x y a<b (omega only (inside, whole)) at_a at_b);
+      })

@@ -1,0 +1,73 @@
+//! A short tour of what Rattle adds to Rust. Definitions are in specs/, proofs in proofs/.
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_elem? as item_at };
+
+/// Trick 1: a contract instead of a run-time check.
+/// `(low + high) / 2` could overflow, so Rattle would refuse it. This can't, and has the same result.
+#[total]
+pub fn midpoint(low: u32, high: u32) -> u32
+    requires { low ≤ high }
+    ensures { result ≡ (low + high) / 2 }
+{
+    low + (high - low) / 2
+}
+
+/// Trick 2: a full specification. It keeps exactly the items below the limit, in order.
+#[total]
+pub fn small(items: &[u32], limit: u32) -> Vec<u32>
+    ensures { result ≡ specs.below limit items.now }
+{
+    let mut kept = Vec::new();
+    for &x in items {
+        if x < limit {
+            kept.push(x);
+        }
+    }
+    kept
+}
+
+/// Trick 3: `items[i]` has no bounds check, since `i` is proved to be in bounds.
+/// A hit is right, a miss means that the key is nowhere, and `total` means that it terminates.
+#[total]
+pub fn find(items: &[u32], key: u32) -> Option<usize>
+    ensures hit { (i : ℕ) → result ≡ Some i → item_at items.now i ≡ Some key }
+    ensures miss { result ≡ None → (i : ℕ) → item_at items.now i ≢ Some key }
+{
+    let mut i = 0;
+    while i < items.len() {
+        if items[i] == key {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Trick 4: a linear type. It isn't `Drop`, so forgetting to redeem a ticket doesn't compile.
+pub struct Ticket {
+    number: u32,
+}
+
+#[total]
+pub fn redeem(ticket: Ticket) -> u32 {
+    let Ticket { number } = ticket;
+    number
+}
+
+#[unconfined]
+fn main() {
+    println!("midpoint: {}", midpoint(4_000_000_000, 4_200_000_000));
+
+    let items = [12, 3, 45, 7, 30];
+    for x in small(&items, 20) {
+        println!("small: {x}");
+    }
+    match find(&items, 45) {
+        Some(i) => println!("found 45 at {i}"),
+        None => println!("45 is missing"),
+    }
+
+    let ticket = Ticket { number: 7 };
+    println!("redeemed ticket {}", redeem(ticket)); // Delete this line to see the error.
+}
