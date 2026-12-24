@@ -2,6 +2,7 @@ ghost { from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp };
 ghost { from native.List use get_elem? as item_at };
 
 
+#[total]
 fn bubble_sort(values: &mut[u32])
     ensures sorts_up { specs.SortsUp values}
 {
@@ -42,7 +43,8 @@ fn binary_search_inner(values: &[u32], find_value: u32, start_index: usize, end_
     if values[end_index] < find_value {
         return (false, end_index)
     }
-    // so values[end_index] > find_value
+    // so valu
+    // es[end_index] > find_value
     if end_index == start_index {
         return (false, end_index)
     }
@@ -58,6 +60,7 @@ fn binary_search_inner(values: &[u32], find_value: u32, start_index: usize, end_
     return (false, 0)
 }
 
+#[total]
 fn binary_search(values: &[u32], find_value: u32) -> (bool, usize)
     requires sorted { IsSorted nat_cmp values.now }
     ensures absent { (specs.Contains values.now find_value → ⊥) → result.0 ≡ false }

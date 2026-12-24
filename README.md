@@ -4,21 +4,50 @@ My first steps in [Rattle](https://github.com/anthropics/rattle), a Rust-like la
 
 It has a bubble sort and a binary search, both proved correct for every input:
 
-- `bubble_sort`: the result has the same items, in ascending order.
-- `binary_search`: it only accepts a sorted list. It finds the value if it is there, and says so if it isn't.
+- `bubble_sort`: when it returns, the list has the same items, in ascending order.
+- `binary_search`: it only accepts a sorted list. It finds the value if it is there, and says so if it isn't. It is also proved to always finish (`#[total]`).
 
 I wrote this while learning, with Claude (Anthropic's AI model, in Claude Code) explaining and helping.
+
+## What is where
+
+| Folder | Question it answers | Contains |
+|---|---|---|
+| `src/` | What does the code do, and what does it promise? | Code **and** its specification, side by side |
+| `specs/` | What do the words in those promises mean? | Reusable definitions |
+| `proofs/` | Why are the promises true? | Loop invariants, lemmas and proofs |
+
+**`src/`** has both parts in the same file. For each function:
+
+- The **specification** (contract) stands between the signature and the body. `requires` is what the caller must prove before calling, and `ensures` is what the function promises when it returns.
+- The **source** is the body in `{ }`, which looks much like ordinary Rust. This is what runs.
+
+```
+fn binary_search(values: &[u32], find_value: u32) -> (bool, usize)
+    requires sorted { IsSorted nat_cmp values.now }     // specification
+    ensures absent { ... }                              // specification
+    ensures present { ... }                             // specification
+{
+    ...                                                 // source
+}
+```
+
+**`specs/`** has definitions that contracts use by name, such as `specs.SortsUp` and `specs.Contains`. They are written once and can be used in many contracts: `binary_search_inner` uses `SliceContains`, and so does `Contains`. They are written in AnTT, Rattle's proof language, and never run.
+
+**`proofs/`** has what the compiler needs to be convinced, also in AnTT. It doesn't add any promises, so you can skip it if you only want to know what is proved. `Invariants.antt` says what stays true in loops and why recursion ends, and `Lib.antt` has the proofs themselves.
+
+Contracts, `specs/` and `proofs/` are only used while building. None of them is in the final program, so they cost nothing at run time.
 
 ## Who wrote what
 
 | Part | Mostly by | Notes |
 |---|---|---|
-| `src/main.rt` | Me | Both algorithms and their contracts. Claude pointed out bugs and suggested contract syntax and fixes. |
-| `specs/Lib.antt` | Both | What "sorted" and "contains" mean. The design is largely mine, such as `SliceContains` over a range of indices. Claude wrote most of the final text. |
-| `proofs/Invariants.antt` | Claude | The loop invariants. I asked for the recursive forms of `SortedTo` and `AtMostItem`. |
-| `proofs/Lib.antt` | Claude | The proof of `bubble_sort`. `binary_search` needs nothing here, since the default tactic proves it. |
-| `tour/` | Claude | A separate set of small examples. `small` and `find`, with their proofs, are adapted from Rattle's own documentation (Apache-2.0). |
-| `Makefile`, `BUILD.bazel`, `MODULE.bazel`, `.bazelrc`, `.bazelversion`, `.gitignore`, this README | Claude | Project setup |
+| `src/main.rt` | Me | Both algorithms and their contracts. Claude pointed out bugs and suggested contract syntax and fixes. Specifications are mine. |
+| `specs/Lib.antt` | Both | What "sorted" and "contains" mean. The design is largely mine, such as `SliceContains` over a range of indices. Claude wrote most of the final text, and I verified it. |
+| `proofs/Invariants.antt` | Claude | The loop invariants, and the size that shows that `binary_search_inner` ends. I asked for the recursive forms of `SortedTo` and `AtMostItem`. |
+| `proofs/Lib.antt` | Claude | The proof of `bubble_sort`. `binary_search` needs no proof of its own here, since the default tactic finds it. |
+| `Makefile`, `BUILD.bazel`, `MODULE.bazel`, `.bazelrc`, `.bazelversion`, `.gitignore` | Claude | Project setup |
+| This README | Both | I wrote "So what comes from me in the end". Claude wrote most of the rest, and corrected my part. |
 
 Whoever wrote them, the proofs are checked by the compiler. To know what is proved, read the contracts in `src/main.rt` and the definitions in `specs/Lib.antt`.
 
@@ -33,8 +62,143 @@ You need x86-64 Linux, [Bazelisk](https://github.com/bazelbuild/bazelisk) instal
 ```sh
 make run    # prove, build and run
 make dev    # recheck the proofs quickly after an edit
-make tour   # prove, build and run the examples in tour/
 make        # list all commands
 ```
 
 Rattle is a research preview with known holes, so take "proved" with that in mind.
+
+## So what comes from me in the end
+
+Mostly `src/main.rt`, with stuff like
+
+```
+#[total]
+fn bubble_sort(values: &mut[u32])
+    ensures sorts_up { specs.SortsUp values}
+{
+    // The function body is also written by me,
+    // but the interesting thing is that in the specification we tell
+    // what the function must do, not how.
+}
+```
+Then what does `SortsUp` mean? See `specs/Lib.antt`:
+
+```
+pub record SortsUp (items : MutValue (List ℕ)) : Type 0 where
+  pub permutes : Permutes items
+  pub moves : Moves items
+  pub sorts : IsSorted nat_cmp items.new
+```
+So the result is a permutation of the original list, there is a record of how each item moved, and the end result is sorted. All three (`Permutes`, `Moves` and `IsSorted`) come from Rattle's standard library. `Moves` already implies `Permutes`, so strictly one of them would be enough.
+
+So specification tells basically
+- function ends at some proven time (total)
+- function permute array in such a way so it becomes sorted
+
+Then, for instance:
+```
+#[total]
+fn binary_search_inner(values: &[u32], find_value: u32, start_index: usize, end_index: usize) -> (bool, usize) 
+    requires sorted { IsSorted nat_cmp values.now }
+    requires borders { start_index ≤ end_index × end_index < length values.now }
+    ensures absent { (specs.SliceContains values.now find_value start_index end_index → ⊥) → result.0 ≡ false }
+    ensures present {
+        specs.SliceContains values.now find_value start_index end_index
+        → (result.0 ≡ true) × (item_at values.now result.1 ≡ Some find_value)
+    }
+{
+    // The function body is also written by me,
+    // but the interesting thing is that in the specification we tell
+    // what the function must do, not how.
+    ...
+}
+
+#[total]
+fn binary_search(values: &[u32], find_value: u32) -> (bool, usize)
+    requires sorted { IsSorted nat_cmp values.now }
+    ensures absent { (specs.Contains values.now find_value → ⊥) → result.0 ≡ false }
+    ensures present {
+        specs.Contains values.now find_value
+        → (result.0 ≡ true) × (item_at values.now result.1 ≡ Some find_value)
+    }
+{
+    ...
+}
+```
+So here we have a bunch of statements:
+
+- To even compile code that calls the search, we have to be able to prove that the array is sorted. Nothing checks it at run time.
+- When the inner function is called, proper start and end index borders must be provable.
+- It must be provable that if the array contains the element we search for, the function returns true and the index of such an element (so the value at that index is equal to the one we search for).
+- Otherwise, if the array does not contain such an element, it must be provable that the returned flag is false. The index then means nothing.
+
+Where:
+
+```
+-- `value` is at some index from `start` to `end`, both included.
+abbrev pub SliceContains : List ℕ → (value start end : ℕ) → Type 0
+SliceContains list value start end =
+    (i : ℕ) × (start ≤ i) × (i ≤ end) × (get_elem? list i ≡ Some value)
+```
+
+And:
+
+```
+-- `value` is somewhere in the list. In an empty list, `0 - 1` is 0, and nothing is at index 0.
+abbrev pub Contains : List ℕ → (value : ℕ) → Type 0
+Contains list value = SliceContains list value 0 (length list - 1)
+```
+
+So the specification basically has `SliceContains` describing what a linear search would find (or rather a statement like "there is some natural `i` with `start <= i <= end` and `list[i] = value`"). It has no steps and never runs.
+
+`Contains` then describes a full-array search through `SliceContains`.
+
+And these two statements are used to check what the `binary_search` function must do, not how it does so. For example, they say nothing about speed: a plain loop over all items could meet the same contract.
+
+## What comes from Claude
+
+Mostly `proofs/`: not what the functions must do, but why they do it.
+
+### Loop invariants (`proofs/Invariants.antt`)
+
+Rattle can't work out by itself why a loop sorts, so it needs a statement that is true at the start of every pass. For `bubble_sort`:
+
+- **Outer loop**: the list has the same items as the original, and the first `i` of them are sorted.
+- **Inner loop**: both of those, and the first `j` items are at most `values[i]`.
+
+`Sorted` is written recursively, as I asked:
+
+```
+abbrev pub Sorted : List ℕ → Type 0
+Sorted [] = ⊤
+Sorted (_ ∷ []) = ⊤
+Sorted (x ∷ y ∷ rest) = (x ≤ y) × Sorted (y ∷ rest)
+```
+
+The same file has the size of the range that `binary_search_inner` still has to search. It gets smaller with each recursive call, so the search ends:
+
+```
+binary_search_inner-size _ _ start_index end_index = end_index - start_index
+```
+
+### The proof of `bubble_sort` (`proofs/Lib.antt`)
+
+About 260 lines, best read from the end. They answer four questions:
+
+| Goal | Question |
+|---|---|
+| `loop-i-init` | Is the outer invariant true at the start? |
+| `loop-j-preserved` | Does one compare-and-swap keep the inner one true? |
+| `loop-i-preserved` | After the inner loop, is one more item sorted? |
+| `returns-clause-sorts_up` | At the end, does that give `SortsUp`? |
+
+The lemmas above them do the work. `swap_sorted` and `swap_most` show that a swap breaks nothing, and `to_order` and `from_order` switch between "each item is at most the next" and "any earlier item is at most any later one".
+
+The rest is found by Rattle's default tactic: array bounds, overflows, and all of `binary_search` once it has the size above.
+
+### Everything else
+
+- The `Makefile` and the Bazel setup.
+- Explanations, and finding bugs in my drafts. For example, my first sort compared the wrong way round, and my first binary search could call itself forever on the same range.
+
+None of this has to be taken on trust: a wrong invariant or lemma makes the build fail, and can't make wrong code pass (unless Rattle itself has a bug).
